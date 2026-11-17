@@ -76,3 +76,13 @@ val dump_counters_exn : out_channel -> unit
 
 val reset_counters : unit -> unit
 (** [reset_counters ()] will reset the runtime coverage counters. *)
+
+val begin_test : string -> unit
+(** [begin_test name] attributes the next visits to the test [name], until
+    {!end_test}: the [.coverage] file then records, for each point, which tests
+    visited it. Visits outside of any test are attributed to the process itself,
+    named after the [BISECT_TEST_NAME] environment variable if it is set, or
+    after the location of the [.coverage] file by the reporter otherwise. *)
+
+val end_test : unit -> unit
+(** Ends the test started by {!begin_test}. *)

@@ -4,7 +4,8 @@
 
 
 
-(** This module merges coverage files into a single coverage file, summing counters pointwise *)
+(** This module merges coverage files into a single coverage file, summing
+    counters pointwise, and keeping which tests visited each point. *)
 
 
 val output :

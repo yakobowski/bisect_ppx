@@ -8,142 +8,41 @@ A successful run with a complete .coverage file.
   > EOF
   $ dune exec ./test.exe --instrument-with bisect_ppx
   $ mv bisect*.coverage bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212 6 1 0 1 0 0 0
+  $ head -c 17 bisect0.coverage; echo
+  BISECT-COVERAGE-6
+  $ od -An -v -tu1 -j 17 bisect0.coverage
+     1   7 116 101 115 116  46 109 108   6  26  34  30 144   3  31
+    33   6   1   0   1   0   0   0   1   0   1   0   0
   $ bisect-ppx-report summary --verbose
   Info: found *.coverage files in './'
   Coverage: 2/6 (33.33%)
 
 
-Truncate the .coverage file, clipping one of the integer arrays.
+Every strict prefix of the file is detected as truncated.
 
-  $ truncate -c -s 56 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212 6 1
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
+  $ size=$(wc -c < bisect0.coverage); echo $size
+  46
+  $ for n in $(seq 0 $((size - 1))); do
+  >   head -c $n bisect0.coverage > prefix.coverage
+  >   bisect-ppx-report summary prefix.coverage 2>&1
+  > done | sort | uniq -c
+       46 Error: coverage file 'prefix.coverage' is truncated
 
-  $ truncate -c -s 55 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212 6 
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
 
-  $ truncate -c -s 54 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212 6
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
+A version 4 file is still read, and a truncated one still detected.
+
+  $ printf 'BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212 6 1 0 1 0 0 0' > v4.coverage
+  $ bisect-ppx-report summary v4.coverage
+  Coverage: 2/6 (33.33%)
+  $ printf 'BISECT-COVERAGE-4 1 7 test.m' > v4.coverage
+  $ bisect-ppx-report summary v4.coverage
+  Error: coverage file 'v4.coverage' is truncated
   [1]
 
 
-Truncate the whole array.
+An unknown header.
 
-  $ truncate -c -s 53 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212 
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-  $ truncate -c -s 52 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 6 13 30 45 245 229 212
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-
-Truncate a string.
-
-  $ truncate -c -s 30 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml 
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-  $ truncate -c -s 29 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.ml
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-  $ truncate -c -s 28 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 test.m
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: coverage file 'bisect0.coverage' is truncated
-  [1]
-
-  $ truncate -c -s 22 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7 
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: coverage file 'bisect0.coverage' is truncated
-  [1]
-
-  $ truncate -c -s 21 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 7
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: coverage file 'bisect0.coverage' is truncated
-  [1]
-
-  $ truncate -c -s 20 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 1 
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-
-Truncate the file header.
-
-  $ truncate -c -s 18 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4 
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-  $ truncate -c -s 17 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-4
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: cannot read coverage file 'bisect0.coverage': bad integer
-  [1]
-
-  $ truncate -c -s 16 bisect0.coverage
-  $ cat bisect0.coverage
-  BISECT-COVERAGE-
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: coverage file 'bisect0.coverage' is truncated
-  [1]
-
-
-Truncate the whole file.
-
-  $ truncate -c -s 0 bisect0.coverage
-  $ cat bisect0.coverage
-  $ bisect-ppx-report summary --verbose
-  Info: found *.coverage files in './'
-  Error: coverage file 'bisect0.coverage' is truncated
+  $ printf 'BISECT-COVERAGE-3 1 0 0 0' > bad.coverage
+  $ bisect-ppx-report summary bad.coverage
+  Error: coverage file 'bad.coverage' has invalid file header
   [1]

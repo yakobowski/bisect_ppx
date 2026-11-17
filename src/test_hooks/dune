@@ -1,0 +1,5 @@
+(library
+ (name bisect_test_hooks)
+ (public_name bisect_ppx.test_hooks)
+ (synopsis "Per-test coverage hooks, for test runners")
+ (libraries bisect_ppx.common))

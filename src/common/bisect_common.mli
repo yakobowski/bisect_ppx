@@ -35,13 +35,53 @@ type coverage = (string, instrumented_file) Hashtbl.t
     for each of its source files. The runtime and reporter both index the
     statistics by source file name. *)
 
+type test_hits = {
+  test_names : string array;
+  (** Names of the tests, indexed by test id. An empty name stands for the
+      process itself, when [$BISECT_TEST_NAME] was not set: the reporter names
+      it after the location of the [.coverage] file. *)
+
+  sets : int array array;
+  (** The distinct sets of tests visiting a point: sorted test ids, without
+      duplicates. Set 0 is the empty set. *)
+
+  hits : (string * int array) list;
+  (** For each source file name, and each point of that file, the index in
+      [sets] of the tests that visited the point. A source file without an
+      entry was only visited by test 0: its visited points are those with a
+      non-zero count. *)
+}
+(** Which tests visited each point. *)
+
+module Set_table : Hashtbl.S with type key = int array
+(** Hash tables on test sets, hashing all their elements. *)
+
+val no_test_hits : test_hits
+(** No test data, as for files written in the v4 format. *)
+
 val coverage : coverage Lazy.t
 (** The accumulated coverage statistics. *)
 
 val coverage_file_identifier : string
 (** A string written at the beginning of each [bisect*.coverage] files. Provides
     a sanity check for the reporter that it is reading a [bisect*.coverage]
-    file, and the file format version. *)
+    file, and the file format version. Version 6 is binary, and includes the
+    {!test_hits}; its layout is described in [bisect_common.ml]. *)
+
+val coverage_file_identifier_v4 : string
+(** The identifier of version 4 (text) files, which the reporter still
+    reads. *)
+
+
+
+(** {1 Per-test tracking} *)
+
+val begin_test : string -> unit
+(** [begin_test name] attributes the next visits to the test [name], until
+    {!end_test}. Tests started several times with the same name are merged. *)
+
+val end_test : unit -> unit
+(** Attributes the next visits to the process itself (test 0). *)
 
 
 
@@ -68,8 +108,12 @@ val register_file :
 
 (** {1 [.coverage] output} *)
 
-val write_coverage : coverage -> string
-(** Converts the given coverage data to string. *)
+val write_coverage : ?tests:test_hits -> coverage -> string
+(** Converts the given coverage data to string. [tests] defaults to
+    {!no_test_hits}. *)
+
+val runtime_test_hits : unit -> test_hits
+(** The per-test data accumulated by the runtime so far. *)
 
 val runtime_data_to_string : unit -> string option
 (** Same as {!write_runtime_data}, but writes the output to a string instead.

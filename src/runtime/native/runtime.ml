@@ -112,9 +112,15 @@ let reset_counters =
 let dump_counters_exn channel =
   Common.coverage
   |> Lazy.force
-  |> Common.write_coverage
+  |> Common.write_coverage ~tests:(Common.runtime_test_hits ())
   |> output_string channel;
   flush channel
+
+let begin_test =
+  Common.begin_test
+
+let end_test =
+  Common.end_test
 
 let dump () =
   match Sys.backend_type with

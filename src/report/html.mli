@@ -17,7 +17,13 @@ val output :
   do_not_expect:string list ->
   tree:bool ->
   sort_by_stats:bool ->
+  test_links:string option ->
+  strip_test_prefixes:string list ->
     unit
+(** With per-test data, source pages list the tests of a selected zone of code.
+    [test_links] is a file of [name TAB url] lines giving links for the tests,
+    and the names shown are stripped of the first matching
+    [strip_test_prefixes]. *)
 
 val diff_output :
   to_directory:string ->

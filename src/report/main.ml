@@ -170,20 +170,33 @@ let html =
       info ["sort-by-stats"] ~doc:
         ("Sort files in order of increasing coverage stats."))
   in
+  let test_links =
+    Arg.(value @@ opt (some string) None @@
+      info ["test-links"] ~docv:"FILE" ~doc:
+        ("File of links for the tests listed on source pages: one line per " ^
+        "test, the test name and a URL separated by a tab."))
+  in
+  let strip_test_prefixes =
+    Arg.(value @@ opt_all string [] @@
+      info ["strip-test-prefix"] ~docv:"PREFIX" ~doc:
+        ("Remove this prefix from the test names shown on source pages (the " ^
+        "full name stays in their tooltip). This option can be specified " ^
+        "multiple times."))
+  in
 
   let call_with_labels
       to_directory title tab_size theme coverage_files coverage_paths
       source_paths ignore_missing_files expect do_not_expect tree
-      sort_by_stats =
+      sort_by_stats test_links strip_test_prefixes =
     Html.output
       ~to_directory ~title ~tab_size ~theme ~coverage_files ~coverage_paths
       ~source_paths ~ignore_missing_files ~expect ~do_not_expect ~tree
-      ~sort_by_stats
+      ~sort_by_stats ~test_links ~strip_test_prefixes
   in
   Term.(const set_verbose $ verbose $ const call_with_labels $ to_directory
     $ title $ tab_size $ theme $ coverage_files 0 $ coverage_paths
     $ source_paths $ ignore_missing_files $ expect $ do_not_expect $ tree
-    $ sort_by_stats),
+    $ sort_by_stats $ test_links $ strip_test_prefixes),
   term_info "html" ~doc:"Generate HTML report locally."
     ~man:[
       `S "USAGE EXAMPLE";
@@ -351,6 +364,49 @@ let merge =
     $ coverage_files 1 $ coverage_paths),
   term_info "merge" ~doc:"Merge coverage files"
 
+let tests =
+  let files =
+    Arg.(value @@ opt_all string [] @@
+      info ["file"] ~docv:"SOURCE_FILE" ~doc:
+        ("Only report the lines of this source file, named as in the " ^
+        "coverage data. This option can be specified multiple times."))
+  in
+  let lines =
+    Arg.(value @@ opt_all int [] @@
+      info ["line"] ~docv:"LINE" ~doc:
+        ("Only report this line number. This option can be specified " ^
+        "multiple times."))
+  in
+  let list =
+    Arg.(value @@ flag @@
+      info ["list"] ~doc:
+        ("List the tests instead, with the number of points each one " ^
+        "visited."))
+  in
+  let by_test =
+    Arg.(value @@ flag @@
+      info ["by-test"] ~doc:
+        ("Write instead one line per source file and test that visited it: " ^
+        "the test, the file, and the covered lines as ranges a-b,c-d, " ^
+        "separated by tabs."))
+  in
+  let call_with_labels
+      files lines list by_test coverage_files coverage_paths source_paths
+      ignore_missing_files expect do_not_expect =
+    Per_test.output
+      ~coverage_files ~coverage_paths ~source_paths ~ignore_missing_files
+      ~files ~lines ~list ~by_test ~expect ~do_not_expect
+  in
+  Term.(const set_verbose $ verbose $ const call_with_labels $ files $ lines
+    $ list $ by_test $ coverage_files 0 $ coverage_paths $ source_paths
+    $ ignore_missing_files $ expect $ do_not_expect),
+  term_info "tests" ~doc:
+    ("Write to STDOUT, for each instrumented line, the tests that visited " ^
+    "it: FILE:LINE, the number of tests, and their names, separated by tabs. " ^
+    "Tests are named with Bisect.Runtime.begin_test, or by the " ^
+    "BISECT_TEST_NAME environment variable of the instrumented process, or " ^
+    "else after the directory of the .coverage file.")
+
 (* Entry point. *)
 
 let () =
@@ -369,7 +425,7 @@ let () =
       ]
       ~exits:((Cmd.Exit.info ~doc:"on error." 1)::Cmd.Exit.defaults)
       )
-    ([html; html_diff; send_to; text; cobertura; coveralls; merge]
+    ([html; html_diff; send_to; text; cobertura; coveralls; merge; tests]
     |> List.map (fun (term, info) -> Cmd.v info term))
   |> Cmd.eval
   |> exit

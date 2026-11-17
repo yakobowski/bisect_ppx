@@ -571,10 +571,133 @@ let escape_line tab_size line offset points =
 
 
 
+(* Per-test data of a source file, for the "tests of a zone" panel: the names
+   of the tests that visited the file, the distinct sets of tests of its lines
+   (as indices into those names), and the set index of each line. *)
+
+type file_tests = {
+  local_names : string array;
+  local_labels : string array; (* The names shown. *)
+  local_urls : string option array;
+  line_sets : int list array;
+  set_of_line : (int, int) Hashtbl.t;
+}
+
+let file_tests ~test_names ~label ~url lines_tests =
+  (* The tests of the file, sorted by name: local index -> global id. *)
+  let globals =
+    List.concat_map snd lines_tests
+    |> List.sort_uniq compare
+    |> List.sort (fun a b -> String.compare test_names.(a) test_names.(b))
+    |> Array.of_list
+  in
+  let local_of_global = Hashtbl.create 64 in
+  Array.iteri (fun local id -> Hashtbl.add local_of_global id local) globals;
+  let local id = Hashtbl.find local_of_global id in
+  let set_ids = Hashtbl.create 64 in
+  let sets = ref [] in
+  let set_of_line = Hashtbl.create 64 in
+  List.iter (fun (line, ids) ->
+    if ids <> [] then begin
+      let set = List.sort compare (List.map local ids) in
+      let index =
+        match Hashtbl.find_opt set_ids set with
+        | Some index -> index
+        | None ->
+          let index = Hashtbl.length set_ids in
+          Hashtbl.add set_ids set index;
+          sets := set :: !sets;
+          index
+      in
+      Hashtbl.replace set_of_line line index
+    end)
+    lines_tests;
+  let local_names = Array.map (fun id -> test_names.(id)) globals in
+  {
+    local_names;
+    local_labels = Array.map label local_names;
+    local_urls = Array.map url local_names;
+    line_sets = Array.of_list (List.rev !sets);
+    set_of_line;
+  }
+
+(* A JSON string literal, also safe inside an HTML <script> element. *)
+let json_string s =
+  let buffer = Buffer.create (String.length s + 2) in
+  Buffer.add_char buffer '"';
+  String.iter (function
+    | '"' -> Buffer.add_string buffer "\\\""
+    | '\\' -> Buffer.add_string buffer "\\\\"
+    | '<' -> Buffer.add_string buffer "\\u003c"
+    | '>' -> Buffer.add_string buffer "\\u003e"
+    | '&' -> Buffer.add_string buffer "\\u0026"
+    | c when Char.code c < 0x20 ->
+      Printf.bprintf buffer "\\u%04x" (Char.code c)
+    | c -> Buffer.add_char buffer c)
+    s;
+  Buffer.add_char buffer '"';
+  Buffer.contents buffer
+
+let tests_script tests =
+  let strings a = Array.to_list a |> List.map json_string |> String.concat "," in
+  let names = strings tests.local_names in
+  let labels = strings tests.local_labels in
+  let urls =
+    Array.to_list tests.local_urls
+    |> List.map (function None -> "null" | Some url -> json_string url)
+    |> String.concat ","
+  in
+  let sets =
+    Array.to_list tests.line_sets
+    |> List.map (fun set ->
+      "[" ^ String.concat "," (List.map string_of_int set) ^ "]")
+    |> String.concat ","
+  in
+  Printf.sprintf
+    "<script>window.bisect_tests = \
+      {names: [%s], labels: [%s], urls: [%s], sets: [%s]};</script>\n"
+    names labels urls sets
+
+(* [name TAB url] lines. *)
+let read_test_links filename =
+  let links = Hashtbl.create 1024 in
+  let channel =
+    try open_in filename
+    with Sys_error message ->
+      Util.fatal "cannot open test links file '%s': %s" filename message
+  in
+  (try
+    while true do
+      let line = input_line channel in
+      match String.index_opt line '\t' with
+      | Some tab ->
+        Hashtbl.replace links (String.sub line 0 tab)
+          (String.sub line (tab + 1) (String.length line - tab - 1))
+      | None -> ()
+    done
+  with End_of_file -> ());
+  close_in channel;
+  links
+
+let strip_prefixes prefixes name =
+  match
+    List.find_opt
+      (fun prefix ->
+        String.length prefix < String.length name &&
+        String.sub name 0 (String.length prefix) = prefix)
+      prefixes
+  with
+  | Some prefix ->
+    String.sub name (String.length prefix)
+      (String.length name - String.length prefix)
+  | None -> name
+
+
+
 (* Individual HTML files corresponding to each source file. *)
 
 let output_for_source_file
-    tab_size title theme source_file_on_disk html_file_on_disk
+    ?tests tab_size title theme source_file_on_disk html_file_on_disk
     {Bisect_common.filename; points; counts} =
 
   let len = Array.length counts in
@@ -735,12 +858,21 @@ let output_for_source_file
 
     let width = string_of_int line_count |> String.length in
 
-    (* Line numbers. *)
+    (* Line numbers. With per-test data, each instrumented line visited by a
+       test carries the index of its set of tests. *)
     lines |> List.iter (fun (number, _, _, _) ->
       let formatted = string_of_int number in
       let padded =
         (String.make (width - String.length formatted) ' ') ^ formatted in
-      write "<a href=\"#L%s\">%s</a>\n" formatted padded);
+      let tests_attribute =
+        match tests with
+        | None -> ""
+        | Some tests ->
+          match Hashtbl.find_opt tests.set_of_line number with
+          | None -> ""
+          | Some index -> Printf.sprintf {| data-tests="%i"|} index
+      in
+      write "<a href=\"#L%s\"%s>%s</a>\n" formatted tests_attribute padded);
 
     let syntax =
       if Filename.check_suffix basename ".re" then
@@ -758,7 +890,9 @@ let output_for_source_file
     write {|</code></pre>
       </div>
     </div>
-    <script src="%s"></script>
+|};
+    Option.iter (fun tests -> write "    %s" (tests_script tests)) tests;
+    write {|    <script src="%s"></script>
   </body>
 </html>
 |}
@@ -1121,12 +1255,27 @@ let output_string_to_separate_file content filename =
 let output
     ~to_directory ~title ~tab_size ~theme ~coverage_files ~coverage_paths
     ~source_paths ~ignore_missing_files ~expect ~do_not_expect ~tree
-    ~sort_by_stats =
+    ~sort_by_stats ~test_links ~strip_test_prefixes =
 
-  (* Read all the [.coverage] files and get per-source file visit counts. *)
-  let coverage =
-    Input.load_coverage
+  let links =
+    match test_links with
+    | None -> Hashtbl.create 1
+    | Some filename -> read_test_links filename
+  in
+  let label = strip_prefixes strip_test_prefixes in
+  let url = Hashtbl.find_opt links in
+
+  (* Read all the [.coverage] files and get per-source file visit counts, and
+     which tests visited each point. *)
+  let coverage, tests =
+    Input.load_coverage_with_tests
       ~coverage_files ~coverage_paths ~expect ~do_not_expect in
+  let hits = Hashtbl.create 17 in
+  List.iter (fun (filename, per_point) -> Hashtbl.replace hits filename per_point)
+    tests.hits;
+  (* With a single test (e.g., version 4 files, or one unnamed process), the
+     tests of a line tell nothing more than its coverage. *)
+  let with_tests = Array.length tests.test_names > 1 in
 
   (* Write each of the HTML files corresponding to each source file. *)
   Util.mkdirs to_directory;
@@ -1143,8 +1292,18 @@ let output
         let html_file_on_disk =
           (Filename.concat to_directory filename) ^ ".html" in
         let html_file_relative = filename ^ ".html" in
+        let tests =
+          match Hashtbl.find_opt hits filename with
+          | Some per_point when with_tests ->
+            Some
+              (Per_test.lines_tests ~sets:tests.sets
+                ~points:Bisect_common.(file.points) ~per_point
+                ~source:source_file_on_disk
+              |> file_tests ~test_names:tests.test_names ~label ~url)
+          | _ -> None
+        in
         let stats =
-          output_for_source_file
+          output_for_source_file ?tests
             tab_size title theme source_file_on_disk html_file_on_disk file in
         (filename, html_file_relative, stats)::acc
     end

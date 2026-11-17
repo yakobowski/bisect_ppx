@@ -622,3 +622,192 @@ function handle_settings_clicks()
 };
 
 handle_settings_clicks();
+
+// Tests of a zone of code. Source pages written with per-test data define
+// window.bisect_tests = {names, sets}, and each line number visited by a test
+// carries data-tests, the index of its set (indices into names) in sets.
+// Click a line number to select it, shift-click to extend the selection to a
+// zone: the panel lists the tests that visited it, with the number of its
+// lines each one covers. Click a test to highlight all the lines it covers.
+function handle_test_zones()
+{
+    var data = window.bisect_tests;
+    var line_numbers_element = document.querySelector("#line-numbers");
+    if (data === undefined || line_numbers_element === null)
+        return;
+
+    var numbers = line_numbers_element.querySelectorAll("a");
+    var line_spans = [];
+    document.querySelectorAll("#lines-layer a[id]").forEach(function (a) {
+        line_spans.push(a.nextElementSibling);
+    });
+    // set_of_line[i] = set index of line i + 1, or -1.
+    var set_of_line = [];
+    numbers.forEach(function (a) {
+        set_of_line.push(a.dataset.tests === undefined ? -1 : +a.dataset.tests);
+    });
+
+    var panel = document.createElement("div");
+    panel.id = "tests-panel";
+    panel.innerHTML =
+        '<div class="tests-header">' +
+        '<span class="tests-title"></span>' +
+        '<button class="tests-close" title="Close">&times;</button>' +
+        '</div>' +
+        '<input class="tests-filter" type="search" placeholder="filter tests"/>' +
+        '<div class="tests-summary"></div>' +
+        '<ol class="tests-list"></ol>' +
+        '<div class="tests-resize" title="Drag to resize"></div>';
+    document.querySelector("body").appendChild(panel);
+
+    // Resizing: drag the left edge. The width is kept across pages.
+    var saved_width = localStorage.getItem("tests-panel-width");
+    if (saved_width !== null)
+        panel.style.width = saved_width;
+    panel.querySelector(".tests-resize").onmousedown = function (event) {
+        event.preventDefault();
+        var start_x = event.clientX;
+        var start_width = panel.getBoundingClientRect().width;
+        var right = window.innerWidth - panel.getBoundingClientRect().right;
+        document.body.classList.add("tests-resizing");
+        function move(event) {
+            var min = 16 * parseFloat(getComputedStyle(panel).fontSize);
+            var max = window.innerWidth - right - 20;
+            var width = Math.max(min, Math.min(max, start_width + start_x - event.clientX));
+            panel.style.width = width + "px";
+        }
+        function up() {
+            document.removeEventListener("mousemove", move);
+            document.removeEventListener("mouseup", up);
+            document.body.classList.remove("tests-resizing");
+            localStorage.setItem("tests-panel-width", panel.style.width);
+        }
+        document.addEventListener("mousemove", move);
+        document.addEventListener("mouseup", up);
+    };
+    var title = panel.querySelector(".tests-title");
+    var summary = panel.querySelector(".tests-summary");
+    var list = panel.querySelector(".tests-list");
+    var filter = panel.querySelector(".tests-filter");
+
+    var anchor = null;
+    var zone = null;
+    var focused = -1;
+
+    function mark(cls, predicate) {
+        for (var i = 0; i < numbers.length; i++) {
+            var on = predicate(i + 1);
+            numbers[i].classList.toggle(cls, on);
+            if (line_spans[i])
+                line_spans[i].classList.toggle(cls, on);
+        }
+    }
+
+    function focus_test(id) {
+        focused = (focused === id) ? -1 : id;
+        mark("test-hit", function (line) {
+            var set = set_of_line[line - 1];
+            return focused !== -1 && set !== -1 &&
+                data.sets[set].indexOf(focused) !== -1;
+        });
+        render();
+    }
+
+    function render() {
+        if (zone === null) {
+            panel.classList.remove("visible");
+            return;
+        }
+        var first = zone[0], last = zone[1];
+        var counts = {};
+        var instrumented = 0;
+        for (var line = first; line <= last; line++) {
+            var set = set_of_line[line - 1];
+            if (set === -1)
+                continue;
+            instrumented++;
+            data.sets[set].forEach(function (id) {
+                counts[id] = (counts[id] || 0) + 1;
+            });
+        }
+        var ids = Object.keys(counts).map(Number);
+        ids.sort(function (a, b) {
+            return counts[b] - counts[a] ||
+                (data.names[a] < data.names[b] ? -1 : 1);
+        });
+        title.textContent = first === last ?
+            "Line " + first : "Lines " + first + "–" + last;
+        summary.textContent =
+            ids.length + " test" + (ids.length === 1 ? "" : "s") +
+            " on " + instrumented + " covered line" +
+            (instrumented === 1 ? "" : "s") +
+            " (" + data.names.length + " in this file)";
+        var text = filter.value.toLowerCase();
+        list.textContent = "";
+        ids.forEach(function (id) {
+            if (text && data.names[id].toLowerCase().indexOf(text) === -1)
+                return;
+            var item = document.createElement("li");
+            if (id === focused)
+                item.classList.add("focused");
+            var count = document.createElement("span");
+            count.className = "tests-count";
+            count.textContent = counts[id] + "/" + instrumented;
+            // The name links to the test when there is a URL for it; a click
+            // elsewhere on the row highlights the lines of the test.
+            var url = data.urls && data.urls[id];
+            var name = document.createElement(url ? "a" : "span");
+            name.className = "tests-name";
+            name.textContent = data.labels ? data.labels[id] : data.names[id];
+            name.title = data.names[id];
+            if (url) {
+                name.href = url;
+                name.target = "_blank";
+                name.rel = "noopener";
+            }
+            item.title = "Click to highlight the lines of this test";
+            item.appendChild(count);
+            item.appendChild(name);
+            item.onclick = function (event) {
+                if (event.target.tagName !== "A")
+                    focus_test(id);
+            };
+            list.appendChild(item);
+        });
+        panel.classList.add("visible");
+    }
+
+    function select(line, extend) {
+        if (extend && anchor !== null)
+            zone = [Math.min(anchor, line), Math.max(anchor, line)];
+        else {
+            anchor = line;
+            zone = [line, line];
+        }
+        mark("in-zone", function (l) { return l >= zone[0] && l <= zone[1]; });
+        render();
+    }
+
+    line_numbers_element.addEventListener("click", function (event) {
+        if (event.target.tagName !== "A")
+            return;
+        var line = Array.prototype.indexOf.call(numbers, event.target) + 1;
+        if (line <= 0)
+            return;
+        event.preventDefault();
+        select(line, event.shiftKey);
+    });
+
+    filter.oninput = render;
+
+    panel.querySelector(".tests-close").onclick = function () {
+        zone = null;
+        anchor = null;
+        mark("in-zone", function () { return false; });
+        if (focused !== -1)
+            focus_test(focused);
+        render();
+    };
+};
+
+handle_test_zones();

@@ -25,3 +25,18 @@ val load_coverage :
     the set given by [~expect], is also a fatal error, because the user has
     explicitly stated that the source file should be represented in the
     report. *)
+
+val load_coverage_with_tests :
+  coverage_files:string list ->
+  coverage_paths:string list ->
+  expect:string list ->
+  do_not_expect:string list ->
+    Bisect_common.coverage * Bisect_common.test_hits
+(** Same as {!load_coverage}, but also accumulates which tests visited each
+    point. Tests are identified by name across the [.coverage] files, so that
+    the files of the several processes of one test are merged. The process
+    test of a file whose name is empty ([$BISECT_TEST_NAME] unset), and all the
+    visits of a v4 file, are named after the directory of the [.coverage] file.
+
+    The cost is linear in the size of the per-test data when the files of each
+    test are consecutive in the search order (e.g., one directory per test). *)

@@ -27,16 +27,20 @@ val load_coverage :
     report. *)
 
 val load_coverage_with_tests :
+  ?test_name:string ->
   coverage_files:string list ->
   coverage_paths:string list ->
   expect:string list ->
   do_not_expect:string list ->
+  unit ->
     Bisect_common.coverage * Bisect_common.test_hits
 (** Same as {!load_coverage}, but also accumulates which tests visited each
     point. Tests are identified by name across the [.coverage] files, so that
     the files of the several processes of one test are merged. The process
     test of a file whose name is empty ([$BISECT_TEST_NAME] unset), and all the
     visits of a v4 file, are named after the directory of the [.coverage] file.
+    [~test_name] renames every test of every input to that name, merging them
+    into a single test.
 
     The cost is linear in the size of the per-test data when the files of each
     test are consecutive in the search order (e.g., one directory per test). *)

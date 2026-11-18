@@ -489,12 +489,14 @@ let add_test_id acc (point : point_acc) id =
 let default_test_name coverage_file =
   Filename.dirname coverage_file
 
-let accumulate_tests acc ~coverage_file files tests =
+let accumulate_tests ?test_name acc ~coverage_file files tests =
   let default_name = default_test_name coverage_file in
   let local_to_global =
-    match tests.Bisect_common.test_names with
-    | [||] -> [|global_id acc default_name|]
-    | names ->
+    match test_name, tests.Bisect_common.test_names with
+    | Some name, [||] -> [|global_id acc name|]
+    | Some name, names -> Array.map (fun _ -> global_id acc name) names
+    | None, [||] -> [|global_id acc default_name|]
+    | None, names ->
       Array.map (fun name ->
         global_id acc (if name = "" then default_name else name)) names
   in
@@ -591,7 +593,9 @@ let finish_tests acc : Bisect_common.test_hits =
   in
   {test_names; sets; hits}
 
-let load ~with_tests ~coverage_files ~coverage_paths ~expect ~do_not_expect =
+let load
+    ~test_name ~with_tests ~coverage_files ~coverage_paths ~expect
+    ~do_not_expect =
 
   (* This corresponds to the run-time coverage data ([val coverage]) in
      [src/common/bisect_common.ml], except that it is accumulated (below) over
@@ -617,7 +621,8 @@ let load ~with_tests ~coverage_files ~coverage_paths ~expect ~do_not_expect =
       in
       Hashtbl.replace coverage filename {filename; points; counts}
     end;
-    if with_tests then accumulate_tests tests ~coverage_file files file_tests
+    if with_tests then
+      accumulate_tests ?test_name tests ~coverage_file files file_tests
 
   end;
 
@@ -631,13 +636,13 @@ let load ~with_tests ~coverage_files ~coverage_paths ~expect ~do_not_expect =
 
 let load_coverage ~coverage_files ~coverage_paths ~expect ~do_not_expect =
   fst
-    (load ~with_tests:false ~coverage_files ~coverage_paths ~expect
+    (load ~test_name:None ~with_tests:false ~coverage_files ~coverage_paths ~expect
       ~do_not_expect)
 
 let load_coverage_with_tests
-    ~coverage_files ~coverage_paths ~expect ~do_not_expect =
+    ?test_name ~coverage_files ~coverage_paths ~expect ~do_not_expect () =
   let coverage, tests =
-    load ~with_tests:true ~coverage_files ~coverage_paths ~expect
+    load ~test_name ~with_tests:true ~coverage_files ~coverage_paths ~expect
       ~do_not_expect
   in
   coverage, finish_tests tests

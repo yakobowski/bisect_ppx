@@ -357,11 +357,18 @@ let coveralls =
 
 
 let merge =
-  let call_with_labels to_file coverage_files coverage_paths =
-    Merge.output ~to_file ~coverage_files ~coverage_paths
+  let test_name =
+    Arg.(value @@ opt (some string) None @@
+      info ["test-name"] ~docv:"NAME" ~doc:
+        ("Rename every test of the input files to $(docv), merging them " ^
+        "into a single test (e.g. the processes of one scenario of a test, " ^
+        "whose files all carry the name of the whole test)."))
   in
-  Term.(const set_verbose $ verbose $ const call_with_labels $ to_file
-    $ coverage_files 1 $ coverage_paths),
+  let call_with_labels test_name to_file coverage_files coverage_paths =
+    Merge.output ?test_name ~to_file ~coverage_files ~coverage_paths ()
+  in
+  Term.(const set_verbose $ verbose $ const call_with_labels $ test_name
+    $ to_file $ coverage_files 1 $ coverage_paths),
   term_info "merge" ~doc:"Merge coverage files"
 
 let tests =

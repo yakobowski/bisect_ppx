@@ -9,7 +9,11 @@
 
 
 val output :
+  ?test_name:string ->
   to_file:string ->
   coverage_files:string list ->
   coverage_paths:string list ->
+  unit ->
     unit
+(** [~test_name] renames every test of the inputs to that name (see
+    {!Input.load_coverage_with_tests}). *)

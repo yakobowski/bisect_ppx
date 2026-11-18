@@ -95,7 +95,7 @@ let file_channel () =
     try
       let fd = Unix.(openfile filename [O_WRONLY; O_CREAT; O_EXCL] 0o644) in
       let channel = Unix.out_channel_of_descr fd in
-      Some channel
+      Some (filename, channel)
     with
     | Unix.Unix_error (Unix.EEXIST, _, _) -> create_file ()
     | Unix.Unix_error (code, _, _) ->
@@ -105,6 +105,89 @@ let file_channel () =
       None
   in
   create_file ()
+
+(* Process information written next to a [.coverage] file when
+   [$BISECT_PROCESS_INFO] is [yes], so that a test launcher can tell which
+   command produced each file. Text, one record per line, fields separated by
+   tabs; backslash, tab and newline are escaped as backslash-backslash,
+   backslash-t and backslash-n:
+     BISECT-PROCESS-1
+     pid    <pid>
+     cwd    <current directory>
+     argv   <argv.(0)> <argv.(1)> ...
+     parent <pid> <arg 0> <arg 1> ...    (one line per ancestor, nearest first)
+   Ancestors are read from /proc (Linux); elsewhere there are no parent lines.
+   Errors are ignored: the coverage file is already written. *)
+let escape_field s =
+  let b = Buffer.create (String.length s) in
+  String.iter (function
+    | '\\' -> Buffer.add_string b "\\\\"
+    | '\t' -> Buffer.add_string b "\\t"
+    | '\n' -> Buffer.add_string b "\\n"
+    | c -> Buffer.add_char b c) s;
+  Buffer.contents b
+
+let read_proc_file path =
+  let ic = open_in_bin path in
+  Fun.protect ~finally:(fun () -> close_in_noerr ic) (fun () ->
+    let b = Buffer.create 256 in
+    let chunk = Bytes.create 4096 in
+    let rec loop () =
+      let n = input ic chunk 0 (Bytes.length chunk) in
+      if n > 0 then (Buffer.add_subbytes b chunk 0 n; loop ())
+    in
+    loop ();
+    Buffer.contents b)
+
+(* The parent pid is the 2nd field after the parenthesized command name, which
+   may itself contain spaces and parentheses. *)
+let parent_pid pid =
+  let stat = read_proc_file (Printf.sprintf "/proc/%d/stat" pid) in
+  let after = String.rindex stat ')' + 2 in
+  Scanf.sscanf (String.sub stat after (String.length stat - after))
+    "%_s %d" (fun ppid -> ppid)
+
+let proc_cmdline pid =
+  read_proc_file (Printf.sprintf "/proc/%d/cmdline" pid)
+  |> String.split_on_char '\000'
+  |> List.filter (fun s -> s <> "")
+
+let write_process_info filename =
+  try
+    let record key fields =
+      String.concat "\t" (key :: List.map escape_field fields) ^ "\n" in
+    let pid = Unix.getpid () in
+    let rec ancestors pid depth acc =
+      if pid <= 1 || depth > 64 then List.rev acc
+      else
+        match proc_cmdline pid with
+        | exception _ -> List.rev acc
+        | argv ->
+          let acc = record "parent" (string_of_int pid :: argv) :: acc in
+          match parent_pid pid with
+          | exception _ -> List.rev acc
+          | ppid -> ancestors ppid (depth + 1) acc
+    in
+    let parents =
+      match parent_pid pid with
+      | exception _ -> []
+      | ppid -> ancestors ppid 0 []
+    in
+    let contents =
+      String.concat "" (
+        "BISECT-PROCESS-1\n"
+        :: record "pid" [string_of_int pid]
+        :: record "cwd" [try Sys.getcwd () with Sys_error _ -> ""]
+        :: record "argv" (Array.to_list Sys.argv)
+        :: parents)
+    in
+    let fd =
+      Unix.(openfile filename [O_WRONLY; O_CREAT; O_EXCL] 0o644) in
+    let channel = Unix.out_channel_of_descr fd in
+    Fun.protect ~finally:(fun () -> close_out_noerr channel) (fun () ->
+      output_string channel contents)
+  with _ ->
+    verbose (String ("unable to write process information: " ^ filename))
 
 let reset_counters =
   Common.reset_counters
@@ -133,12 +216,14 @@ let dump () =
   | _ ->
     match file_channel () with
     | None -> ()
-    | Some channel ->
+    | Some (filename, channel) ->
       (try
         dump_counters_exn channel
       with _ ->
         verbose Unable_to_write_file);
-      close_out_noerr channel
+      close_out_noerr channel;
+      if env_to_boolean "BISECT_PROCESS_INFO" false then
+        write_process_info (filename ^ ".proc")
 
 let sigterm_handler (_ : int) =
   bisect_file_written := true;

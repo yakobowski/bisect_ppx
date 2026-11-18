@@ -3,11 +3,11 @@
    https://github.com/aantron/bisect_ppx/blob/master/LICENSE.md. *)
 
 
-let output ~to_file ~coverage_files ~coverage_paths =
+let output ?test_name ~to_file ~coverage_files ~coverage_paths () =
   let coverage =
     let coverage, tests =
-      Input.load_coverage_with_tests
-        ~coverage_files ~coverage_paths ~expect:[] ~do_not_expect:[]
+      Input.load_coverage_with_tests ?test_name
+        ~coverage_files ~coverage_paths ~expect:[] ~do_not_expect:[] ()
     in
     Bisect_common.write_coverage ~tests coverage
   in

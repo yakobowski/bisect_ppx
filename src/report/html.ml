@@ -1269,7 +1269,7 @@ let output
      which tests visited each point. *)
   let coverage, tests =
     Input.load_coverage_with_tests
-      ~coverage_files ~coverage_paths ~expect ~do_not_expect in
+      ~coverage_files ~coverage_paths ~expect ~do_not_expect () in
   let hits = Hashtbl.create 17 in
   List.iter (fun (filename, per_point) -> Hashtbl.replace hits filename per_point)
     tests.hits;

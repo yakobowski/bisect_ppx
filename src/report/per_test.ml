@@ -113,7 +113,7 @@ let output
     ~lines ~list ~by_test ~expect ~do_not_expect =
   let coverage, tests =
     Input.load_coverage_with_tests
-      ~coverage_files ~coverage_paths ~expect ~do_not_expect
+      ~coverage_files ~coverage_paths ~expect ~do_not_expect ()
   in
   if list then
     list_tests tests

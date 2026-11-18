@@ -184,3 +184,44 @@ Without per-test data (a single, unnamed test), the pages are unchanged.
   $ grep -c 'data-tests\|bisect_tests' html-v4/lib.ml.html
   0
   [1]
+
+With BISECT_PROCESS_INFO=yes, each process also writes <file>.coverage.proc:
+its pid, current directory, argv, and the command lines of its ancestors,
+nearest first. The reporter ignores these files.
+
+  $ mkdir proc
+  $ BISECT_FILE=proc/bisect BISECT_PROCESS_INFO=yes sh -c './_build/default/tool.exe pos; true' launcher-marker
+  positive
+  $ ls proc | sed 's/[0-9][0-9]*//'
+  bisect.coverage
+  bisect.coverage.proc
+  $ head -1 proc/*.proc
+  BISECT-PROCESS-1
+  $ grep -c '^pid	[0-9]*$' proc/*.proc
+  1
+  $ grep '^cwd	' proc/*.proc | sed "s#$PWD#PWD#"
+  cwd	PWD
+  $ grep '^argv	' proc/*.proc
+  argv	./_build/default/tool.exe	pos
+  $ grep '^parent	' proc/*.proc | head -1 | cut -f 3-
+  sh	-c	./_build/default/tool.exe pos; true	launcher-marker
+  $ bisect-ppx-report tests --coverage-path proc --list
+  2	proc
+
+Without it, no such file.
+
+  $ mkdir noproc
+  $ BISECT_FILE=noproc/bisect ./_build/default/tool.exe pos
+  positive
+  $ ls noproc | sed 's/[0-9][0-9]*//'
+  bisect.coverage
+
+merge --test-name renames every test of the inputs, e.g. to split the files
+of one test into its scenarios.
+
+  $ bisect-ppx-report merge --test-name btv/t1@scenario t1-scenario.coverage --coverage-path btv/t1
+  $ bisect-ppx-report tests t1-scenario.coverage --list
+  3	btv/t1@scenario
+  $ bisect-ppx-report merge --test-name renamed renamed.coverage merged.coverage
+  $ bisect-ppx-report tests renamed.coverage --list
+  4	renamed

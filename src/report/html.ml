@@ -767,14 +767,14 @@ let output_for_source_file
           let before, after = Util.split (fun (o, _) -> o < end_ofs) !pts in
           pts := after;
           let line' = escape_line tab_size line start_ofs before in
-          let visited, unvisited =
+          let visited, unvisited, visits =
             List.fold_left
-              (fun (v, u) (_, nb) ->
-                ((v || (nb > 0)), (u || (nb = 0))))
-              (false, false)
+              (fun (v, u, m) (_, nb) ->
+                ((v || (nb > 0)), (u || (nb = 0)), max m nb))
+              (false, false, 0)
               before
           in
-          read (number + 1) ((number, line', visited, unvisited)::acc)
+          read (number + 1) ((number, line', visited, unvisited, visits)::acc)
       in
       read 1 []
     in
@@ -823,7 +823,7 @@ let output_for_source_file
       file_coverage;
 
     (* Navigation bar items. *)
-    lines |> List.iter begin fun (number, _, visited, unvisited) ->
+    lines |> List.iter begin fun (number, _, visited, unvisited, _) ->
       if unvisited then begin
         let offset =
           (float_of_int number) /. (float_of_int line_count) *. 100. in
@@ -845,7 +845,7 @@ let output_for_source_file
 |};
 
     (* Line highlights. *)
-    lines |> List.iter (fun (number, _, visited, unvisited) ->
+    lines |> List.iter (fun (number, _, visited, unvisited, _) ->
       write "<a id=\"L%i\"></a><span %s> </span>\n"
         number
         (class_of_visited (visited, unvisited)));
@@ -859,8 +859,9 @@ let output_for_source_file
     let width = string_of_int line_count |> String.length in
 
     (* Line numbers. With per-test data, each instrumented line visited by a
-       test carries the index of its set of tests. *)
-    lines |> List.iter (fun (number, _, _, _) ->
+       test carries the index of its set of tests and its number of visits (the
+       largest count of its points, over all the tests), for the tests panel. *)
+    lines |> List.iter (fun (number, _, _, _, visits) ->
       let formatted = string_of_int number in
       let padded =
         (String.make (width - String.length formatted) ' ') ^ formatted in
@@ -870,7 +871,8 @@ let output_for_source_file
         | Some tests ->
           match Hashtbl.find_opt tests.set_of_line number with
           | None -> ""
-          | Some index -> Printf.sprintf {| data-tests="%i"|} index
+          | Some index ->
+            Printf.sprintf {| data-tests="%i" data-visits="%i"|} index visits
       in
       write "<a href=\"#L%s\"%s>%s</a>\n" formatted tests_attribute padded);
 
@@ -885,7 +887,7 @@ let output_for_source_file
     write "<pre><code class=\"%s\">" syntax;
 
     (* Code lines. *)
-    lines |> List.iter (fun (_, markup, _, _) -> write "%s\n" markup);
+    lines |> List.iter (fun (_, markup, _, _, _) -> write "%s\n" markup);
 
     write {|</code></pre>
       </div>

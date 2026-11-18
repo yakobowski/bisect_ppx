@@ -225,3 +225,12 @@ of one test into its scenarios.
   $ bisect-ppx-report merge --test-name renamed renamed.coverage merged.coverage
   $ bisect-ppx-report tests renamed.coverage --list
   4	renamed
+
+The covered line numbers of a page with per-test data also carry their number
+of visits (largest count of the line's points, over all tests), for the panel.
+
+  $ grep -o 'href="#L[0-9]*" data-tests="[0-9]*" data-visits="[0-9]*"' html/lib.ml.html
+  href="#L2" data-tests="0" data-visits="6"
+  href="#L3" data-tests="1" data-visits="3"
+  href="#L5" data-tests="2" data-visits="3"
+  href="#L8" data-tests="3" data-visits="3"

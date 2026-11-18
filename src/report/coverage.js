@@ -643,8 +643,12 @@ function handle_test_zones()
     });
     // set_of_line[i] = set index of line i + 1, or -1.
     var set_of_line = [];
+    // visits_of_line[i] = visits of line i + 1 (largest count of its points,
+    // over all tests), or 0. Per-test counts are not recorded.
+    var visits_of_line = [];
     numbers.forEach(function (a) {
         set_of_line.push(a.dataset.tests === undefined ? -1 : +a.dataset.tests);
+        visits_of_line.push(a.dataset.visits === undefined ? 0 : +a.dataset.visits);
     });
 
     var panel = document.createElement("div");
@@ -721,11 +725,16 @@ function handle_test_zones()
         var first = zone[0], last = zone[1];
         var counts = {};
         var instrumented = 0;
+        var max_visits = 0, max_line = first;
         for (var line = first; line <= last; line++) {
             var set = set_of_line[line - 1];
             if (set === -1)
                 continue;
             instrumented++;
+            if (visits_of_line[line - 1] > max_visits) {
+                max_visits = visits_of_line[line - 1];
+                max_line = line;
+            }
             data.sets[set].forEach(function (id) {
                 counts[id] = (counts[id] || 0) + 1;
             });
@@ -737,7 +746,12 @@ function handle_test_zones()
         });
         title.textContent = first === last ?
             "Line " + first : "Lines " + first + "–" + last;
-        summary.textContent =
+        var visits_text = "";
+        if (max_visits > 0)
+            visits_text = (first === last ? "" : "most visited: line " + max_line + ", ") +
+                max_visits.toLocaleString("en-US") + " visit" +
+                (max_visits === 1 ? "" : "s") + " (all tests). ";
+        summary.textContent = visits_text +
             ids.length + " test" + (ids.length === 1 ? "" : "s") +
             " on " + instrumented + " covered line" +
             (instrumented === 1 ? "" : "s") +
@@ -750,9 +764,11 @@ function handle_test_zones()
             var item = document.createElement("li");
             if (id === focused)
                 item.classList.add("focused");
+            // Covered lines of the zone visited by the test: meaningless (1/1)
+            // when the zone has a single covered line.
             var count = document.createElement("span");
             count.className = "tests-count";
-            count.textContent = counts[id] + "/" + instrumented;
+            count.textContent = instrumented > 1 ? counts[id] + "/" + instrumented : "";
             // The name links to the test when there is a URL for it; a click
             // elsewhere on the row highlights the lines of the test.
             var url = data.urls && data.urls[id];

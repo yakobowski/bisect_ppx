@@ -108,9 +108,35 @@ let print_by_line names filename lines_tests =
   end
     lines_tests
 
+(* One row per point: FILE:LINE:COLUMN (1-based byte column), visit count,
+   number of tests and their names. *)
+let print_points names filename ~sets ~(file : Bisect_common.instrumented_file)
+    ~per_point ~source ~lines =
+  let starts = line_starts source in
+  Array.iteri begin fun index offset ->
+    let line = line_of_offset starts offset in
+    if lines = [] || List.mem line lines then begin
+      let column = offset - starts.(line - 1) + 1 in
+      let count =
+        if index < Array.length file.counts then file.counts.(index) else 0 in
+      let ids =
+        if index < Array.length per_point then sets.(per_point.(index))
+        else [||]
+      in
+      Printf.printf "%s:%i:%i\t%i\t%i" filename line column count
+        (Array.length ids);
+      Array.to_list ids
+      |> List.map (fun id -> names.(id))
+      |> List.sort String.compare
+      |> List.iter (Printf.printf "\t%s");
+      print_newline ()
+    end
+  end
+    file.points
+
 let output
     ~coverage_files ~coverage_paths ~source_paths ~ignore_missing_files ~files
-    ~lines ~list ~by_test ~expect ~do_not_expect =
+    ~lines ~list ~by_test ~points ~expect ~do_not_expect =
   let coverage, tests =
     Input.load_coverage_with_tests
       ~coverage_files ~coverage_paths ~expect ~do_not_expect ()
@@ -131,6 +157,9 @@ let output
             ~source_roots:source_paths ~ignore_missing_files ~filename
         with
         | None -> ()
+        | Some source when points ->
+          print_points names filename ~sets:tests.sets ~file ~per_point ~source
+            ~lines
         | Some source ->
           let lines_tests =
             lines_tests ~sets:tests.sets ~points:file.points ~per_point ~source

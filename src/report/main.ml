@@ -397,15 +397,22 @@ let tests =
         "the test, the file, and the covered lines as ranges a-b,c-d, " ^
         "separated by tabs."))
   in
+  let points =
+    Arg.(value @@ flag @@
+      info ["points"] ~doc:
+        ("Write instead one line per point: FILE:LINE:COLUMN, its visit " ^
+        "count, the number of tests that visited it and their names, " ^
+        "separated by tabs."))
+  in
   let call_with_labels
-      files lines list by_test coverage_files coverage_paths source_paths
-      ignore_missing_files expect do_not_expect =
+      files lines list by_test points coverage_files coverage_paths
+      source_paths ignore_missing_files expect do_not_expect =
     Per_test.output
       ~coverage_files ~coverage_paths ~source_paths ~ignore_missing_files
-      ~files ~lines ~list ~by_test ~expect ~do_not_expect
+      ~files ~lines ~list ~by_test ~points ~expect ~do_not_expect
   in
   Term.(const set_verbose $ verbose $ const call_with_labels $ files $ lines
-    $ list $ by_test $ coverage_files 0 $ coverage_paths $ source_paths
+    $ list $ by_test $ points $ coverage_files 0 $ coverage_paths $ source_paths
     $ ignore_missing_files $ expect $ do_not_expect),
   term_info "tests" ~doc:
     ("Write to STDOUT, for each instrumented line, the tests that visited " ^

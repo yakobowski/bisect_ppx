@@ -26,6 +26,7 @@ val output :
   lines:int list ->
   list:bool ->
   by_test:bool ->
+  points:bool ->
   expect:string list ->
   do_not_expect:string list ->
     unit
@@ -40,4 +41,9 @@ val output :
 
     With [~by_test], prints instead, for each of these source files and each
     test that visited it: the test name, the file, and the covered lines as
-    ranges [a-b,c-d], separated by tabs. *)
+    ranges [a-b,c-d], separated by tabs.
+
+    With [~points], prints instead one row per point of these files (and lines):
+    [FILE:LINE:COLUMN] (1-based byte column of the point, i.e. of the start of
+    the instrumented expression), its visit count, the number of tests that
+    visited it and their names, separated by tabs. *)

@@ -993,7 +993,7 @@ let output_for_diff_source_file
     <script src="%s"></script>
     <script>hljs.initHighlightingOnLoad();</script>
   </head>
-  <body>
+  <body data-diff-view="true">
     <div id="header">
       <h1>
         <a href="%s">

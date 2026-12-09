@@ -13,6 +13,8 @@
   [1]
   $ grep "class=\"lost\"" _coverage/t.ml.html > /dev/null
   [1]
+  $ grep "<body" _coverage/t.ml.html
+    <body data-diff-view="true">
   $ grep "lost-sort" _coverage/index.html
             <input type="radio" id="lost-sort" name="sort" value="lost" />
             <label for="lost-sort">no longer covered</label>

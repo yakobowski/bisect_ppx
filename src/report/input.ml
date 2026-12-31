@@ -616,7 +616,16 @@ let load
     |> List.iter begin fun Bisect_common.{filename; points; counts} ->
       let counts =
         match Hashtbl.find coverage filename with
-        | file -> elementwise_saturating_add counts file.counts
+        | file ->
+          (* Counts are added point by point: this only makes sense for the
+             same instrumentation (same source, and not the output of
+             [bisect-ppx-report diff], which removes points). *)
+          if file.points <> points then
+            Util.fatal
+              "coverage file '%s' has other points than the previous files \
+               for '%s' (other version of the source, or output of diff?)"
+              coverage_file filename;
+          elementwise_saturating_add counts file.counts
         | exception Not_found -> counts
       in
       Hashtbl.replace coverage filename {filename; points; counts}

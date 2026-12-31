@@ -3,5 +3,5 @@
  (alias compatible))
 
 (cram
- (applies_to per-test truncate)
+ (applies_to per-test truncate diff)
  (deps (package bisect_ppx)))

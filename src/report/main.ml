@@ -421,6 +421,71 @@ let tests =
     "BISECT_TEST_NAME environment variable of the instrumented process, or " ^
     "else after the directory of the .coverage file.")
 
+let diff =
+  let output_file =
+    Arg.(required @@ opt (some string) None @@
+      info ["o"] ~docv:"OUTPUT_FILE" ~doc:"Output coverage file.")
+  in
+  let prefixes names doc =
+    Arg.(value @@ opt_all string [] @@ info names ~docv:"PREFIX" ~doc)
+  in
+  let name_files names doc =
+    Arg.(value @@ opt_all string [] @@ info names ~docv:"FILE" ~doc)
+  in
+  let tests =
+    prefixes ["tests"]
+      ("Keep the tests whose name starts with $(docv) (e.g. a test " ^
+      "directory). This option can be specified multiple times. Without " ^
+      "$(b,--tests) nor $(b,--tests-from), all the tests are kept.")
+  in
+  let tests_from =
+    name_files ["tests-from"]
+      "Keep the tests named in $(docv), one name per line."
+  in
+  let against =
+    prefixes ["against"]
+      ("Subtract the tests whose name starts with $(docv). This option can " ^
+      "be specified multiple times. Without $(b,--against) nor " ^
+      "$(b,--against-from), all the tests that are not kept are subtracted.")
+  in
+  let against_from =
+    name_files ["against-from"]
+      "Subtract the tests named in $(docv), one name per line."
+  in
+  let minus =
+    Arg.(value @@ opt_all string [] @@
+      info ["minus"] ~docv:"COVERAGE_FILE" ~doc:
+        ("Also subtract every point visited in $(docv), whatever its " ^
+        "tests. This option can be specified multiple times."))
+  in
+  let call_with_labels
+      to_file tests tests_from against against_from minus_files coverage_files
+      coverage_paths =
+    Diff.output ~to_file
+      ~keep:{prefixes = tests; name_files = tests_from}
+      ~against:{prefixes = against; name_files = against_from}
+      ~minus_files ~coverage_files ~coverage_paths
+  in
+  Term.(const set_verbose $ verbose $ const call_with_labels $ output_file
+    $ tests $ tests_from $ against $ against_from $ minus $ coverage_files 0
+    $ coverage_paths),
+  term_info "diff" ~doc:
+    ("Write the coverage of some tests minus the points visited by other " ^
+    "tests: the points visited by the subtracted tests are removed, the " ^
+    "other points keep their count if a kept test visited them, and get " ^
+    "count 0 otherwise. The output is a coverage file for the other " ^
+    "commands (html, summary, tests), but must not be merged with other " ^
+    "coverage files.")
+    ~man:[
+      `S "USAGE EXAMPLES";
+      `P "Points reached only by the tests of one directory:";
+      `Pre "    bisect-ppx-report diff -o only.coverage --tests dir/ all.coverage";
+      `P "Points reached by a new run and not by an old one:";
+      `Pre
+        "    bisect-ppx-report diff -o new.coverage --minus old.coverage \\\\\n\
+        \        run/*.coverage";
+    ]
+
 (* Entry point. *)
 
 let () =
@@ -439,7 +504,7 @@ let () =
       ]
       ~exits:((Cmd.Exit.info ~doc:"on error." 1)::Cmd.Exit.defaults)
       )
-    ([html; html_diff; send_to; text; cobertura; coveralls; merge; tests]
+    ([html; html_diff; send_to; text; cobertura; coveralls; merge; tests; diff]
     |> List.map (fun (term, info) -> Cmd.v info term))
   |> Cmd.eval
   |> exit

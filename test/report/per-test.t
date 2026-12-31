@@ -163,7 +163,11 @@ ranges.
   unnamed/a	lib.ml	2-2,5-5
 
 HTML report: each covered line number carries the index of its set of tests,
-and the page lists the tests of the file and the sets.
+and the page lists the tests of the file (as ranks in the table of all the
+tests, in tests.js) and the sets (as indices into the tests of the file). Both
+are written as runs of consecutive integers: for each run, its start minus the
+end of the previous run, then its length minus 1. Here the page has tests 0 to
+5, and the first set is [0,1,3,4,5].
 
 With --test-links, the tests listed get links; with --strip-test-prefix, the
 names shown are shorter (labels).
@@ -175,15 +179,22 @@ names shown are shorter (labels).
   href="#L3" data-tests="1"
   href="#L5" data-tests="2"
   href="#L8" data-tests="3"
+  $ grep -o '<script src="tests.js"></script>' html/lib.ml.html
+  <script src="tests.js"></script>
   $ grep -o 'window.bisect_tests = .*;' html/lib.ml.html
-  window.bisect_tests = {names: ["btv/t1","btv/t2","inproc-main","suite/neg","suite/pos","unnamed/a"], labels: ["t1","t2","inproc-main","neg","pos","unnamed/a"], urls: ["https://example.com/t1?a=1\u0026b=\u003c2\u003e",null,null,null,"https://example.com/pos",null], sets: [[0,1,3,4,5],[0,1,4],[1,3,5],[0,2,4]]};
+  window.bisect_tests = {ids: [0,5], sets: [[0,1,2,2],[0,1,3,0],[1,0,2,0,2,0],[0,0,2,0,2,0]]};
+  $ cat html/tests.js
+  window.bisect_test_table = {names: ["btv/t1","btv/t2","inproc-main","suite/neg","suite/pos","unnamed/a"], labels: ["t1","t2","inproc-main","neg","pos","unnamed/a"], urls: ["https://example.com/t1?a=1\u0026b=\u003c2\u003e",null,null,null,"https://example.com/pos",null]};
 
 Without per-test data (a single, unnamed test), the pages are unchanged.
 
   $ bisect-ppx-report html -o html-v4 --coverage-path v4 --ignore-missing-files
-  $ grep -c 'data-tests\|bisect_tests' html-v4/lib.ml.html
+  $ grep -c 'data-tests\|bisect_tests\|tests.js' html-v4/lib.ml.html
   0
   [1]
+  $ ls html-v4/tests.js
+  ls: cannot access 'html-v4/tests.js': No such file or directory
+  [2]
 
 With BISECT_PROCESS_INFO=yes, each process also writes <file>.coverage.proc:
 its pid, current directory, argv, and the command lines of its ancestors,

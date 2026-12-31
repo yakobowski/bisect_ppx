@@ -571,24 +571,24 @@ let escape_line tab_size line offset points =
 
 
 
-(* Per-test data of a source file, for the "tests of a zone" panel: the names
-   of the tests that visited the file, the distinct sets of tests of its lines
-   (as indices into those names), and the set index of each line. *)
+(* Per-test data of a source file, for the "tests of a zone" panel: the tests
+   that visited the file (as ranks in the report's table of tests, see
+   [tests_table]), the distinct sets of tests of its lines (as indices into
+   those tests), and the set index of each line. *)
 
 type file_tests = {
-  local_names : string array;
-  local_labels : string array; (* The names shown. *)
-  local_urls : string option array;
+  local_ranks : int array;
   line_sets : int list array;
   set_of_line : (int, int) Hashtbl.t;
 }
 
-let file_tests ~test_names ~label ~url lines_tests =
-  (* The tests of the file, sorted by name: local index -> global id. *)
+let file_tests ~rank lines_tests =
+  (* The tests of the file, sorted by name, i.e. by rank: local index -> global
+     id. *)
   let globals =
     List.concat_map snd lines_tests
     |> List.sort_uniq compare
-    |> List.sort (fun a b -> String.compare test_names.(a) test_names.(b))
+    |> List.sort (fun a b -> compare rank.(a) rank.(b))
     |> Array.of_list
   in
   let local_of_global = Hashtbl.create 64 in
@@ -612,11 +612,8 @@ let file_tests ~test_names ~label ~url lines_tests =
       Hashtbl.replace set_of_line line index
     end)
     lines_tests;
-  let local_names = Array.map (fun id -> test_names.(id)) globals in
   {
-    local_names;
-    local_labels = Array.map label local_names;
-    local_urls = Array.map url local_names;
+    local_ranks = Array.map (fun id -> rank.(id)) globals;
     line_sets = Array.of_list (List.rev !sets);
     set_of_line;
   }
@@ -638,25 +635,58 @@ let json_string s =
   Buffer.add_char buffer '"';
   Buffer.contents buffer
 
-let tests_script tests =
-  let strings a = Array.to_list a |> List.map json_string |> String.concat "," in
-  let names = strings tests.local_names in
-  let labels = strings tests.local_labels in
-  let urls =
-    Array.to_list tests.local_urls
-    |> List.map (function None -> "null" | Some url -> json_string url)
-    |> String.concat ","
+(* The JSON array of a strictly increasing list of non-negative integers, as
+   its runs of consecutive integers: for each run, its first integer minus the
+   last integer of the previous run (minus 0 for the first run), then its length
+   minus 1. Sets of tests are mostly long runs of tests of the same
+   directories, so this is several times shorter than the list itself, and
+   small numbers are short. coverage.js decodes it ([expand_runs]). *)
+let runs_json ints =
+  let buffer = Buffer.create 64 in
+  let add_run ~previous first last =
+    if Buffer.length buffer > 0 then Buffer.add_char buffer ',';
+    Printf.bprintf buffer "%i,%i" (first - previous) (last - first)
   in
+  let rec loop ~previous first last = function
+    | x :: rest when x = last + 1 -> loop ~previous first x rest
+    | x :: rest -> add_run ~previous first last; loop ~previous:last x x rest
+    | [] -> add_run ~previous first last
+  in
+  (match ints with
+  | [] -> ()
+  | x :: rest -> loop ~previous:0 x x rest);
+  "[" ^ Buffer.contents buffer ^ "]"
+
+(* The script of a source page: its tests and its sets of tests. The names of
+   the tests are in the shared [tests.js] (see [tests_table]), loaded first:
+   most tests visit most files, so a table of names per page would make most of
+   the report. *)
+let tests_script ~tests_js tests =
   let sets =
-    Array.to_list tests.line_sets
-    |> List.map (fun set ->
-      "[" ^ String.concat "," (List.map string_of_int set) ^ "]")
-    |> String.concat ","
+    Array.to_list tests.line_sets |> List.map runs_json |> String.concat ","
   in
   Printf.sprintf
-    "<script>window.bisect_tests = \
-      {names: [%s], labels: [%s], urls: [%s], sets: [%s]};</script>\n"
-    names labels urls sets
+    "<script src=\"%s\"></script>\n    \
+     <script>window.bisect_tests = {ids: %s, sets: [%s]};</script>\n"
+    tests_js (runs_json (Array.to_list tests.local_ranks)) sets
+
+(* The table of all the tests of the report, sorted by name (the rank of a test
+   is its index in the table): the content of [tests.js]. *)
+let tests_table ~test_names ~label ~url ~by_rank =
+  let strings f =
+    Array.to_list by_rank
+    |> List.map (fun id -> f test_names.(id))
+    |> String.concat ","
+  in
+  let names = strings json_string in
+  let labels = strings (fun name -> json_string (label name)) in
+  let urls =
+    strings (fun name ->
+      match url name with None -> "null" | Some url -> json_string url)
+  in
+  Printf.sprintf
+    "window.bisect_test_table = {names: [%s], labels: [%s], urls: [%s]};\n"
+    names labels urls
 
 (* [name TAB url] lines. *)
 let read_test_links filename =
@@ -893,7 +923,9 @@ let output_for_source_file
       </div>
     </div>
 |};
-    Option.iter (fun tests -> write "    %s" (tests_script tests)) tests;
+    let tests_js = Filename.concat path_to_report_root "tests.js" in
+    Option.iter (fun tests -> write "    %s" (tests_script ~tests_js tests))
+      tests;
     write {|    <script src="%s"></script>
   </body>
 </html>
@@ -1278,6 +1310,12 @@ let output
   (* With a single test (e.g., version 4 files, or one unnamed process), the
      tests of a line tell nothing more than its coverage. *)
   let with_tests = Array.length tests.test_names > 1 in
+  let test_names = tests.test_names in
+  let by_rank = Array.init (Array.length test_names) Fun.id in
+  Array.stable_sort
+    (fun a b -> String.compare test_names.(a) test_names.(b)) by_rank;
+  let rank = Array.make (Array.length test_names) 0 in
+  Array.iteri (fun r id -> rank.(id) <- r) by_rank;
 
   (* Write each of the HTML files corresponding to each source file. *)
   Util.mkdirs to_directory;
@@ -1301,7 +1339,7 @@ let output
               (Per_test.lines_tests ~sets:tests.sets
                 ~points:Bisect_common.(file.points) ~per_point
                 ~source:source_file_on_disk
-              |> file_tests ~test_names:tests.test_names ~label ~url)
+              |> file_tests ~rank)
           | _ -> None
         in
         let stats =
@@ -1331,7 +1369,11 @@ let output
     (Filename.concat to_directory "highlight.pack.js");
   output_string_to_separate_file
     Assets.css
-    (Filename.concat to_directory "coverage.css")
+    (Filename.concat to_directory "coverage.css");
+  if with_tests then
+    output_string_to_separate_file
+      (tests_table ~test_names ~label ~url ~by_rank)
+      (Filename.concat to_directory "tests.js")
 
 
 

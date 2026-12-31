@@ -623,15 +623,49 @@ function handle_settings_clicks()
 
 handle_settings_clicks();
 
+// The tests of a source page: {names, labels, urls, sets}, where sets are lists
+// of indices into names.
+function page_tests()
+{
+    var data = window.bisect_tests;
+    var table = window.bisect_test_table;
+    // Pages of older reports have their own names, labels and urls.
+    if (data === undefined || data.ids === undefined || table === undefined)
+        return data;
+    // Lists are runs of consecutive integers, see runs_json in html.ml.
+    function expand_runs(runs) {
+        var ints = [];
+        var previous = 0;
+        for (var i = 0; i < runs.length; i += 2) {
+            var first = previous + runs[i], last = first + runs[i + 1];
+            for (var x = first; x <= last; x++)
+                ints.push(x);
+            previous = last;
+        }
+        return ints;
+    }
+    // The ids are ranks in table.
+    var ids = expand_runs(data.ids);
+    function column(values) {
+        return ids.map(function (id) { return values[id]; });
+    }
+    return {
+        names: column(table.names),
+        labels: column(table.labels),
+        urls: column(table.urls),
+        sets: data.sets.map(expand_runs)
+    };
+}
+
 // Tests of a zone of code. Source pages written with per-test data define
-// window.bisect_tests = {names, sets}, and each line number visited by a test
-// carries data-tests, the index of its set (indices into names) in sets.
+// window.bisect_tests (see page_tests), and each line number visited by a test
+// carries data-tests, the index of its set of tests in sets.
 // Click a line number to select it, shift-click to extend the selection to a
 // zone: the panel lists the tests that visited it, with the number of its
 // lines each one covers. Click a test to highlight all the lines it covers.
 function handle_test_zones()
 {
-    var data = window.bisect_tests;
+    var data = page_tests();
     var line_numbers_element = document.querySelector("#line-numbers");
     if (data === undefined || line_numbers_element === null)
         return;

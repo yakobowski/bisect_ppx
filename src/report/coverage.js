@@ -176,6 +176,166 @@ function handle_collapsible_click()
 
 handle_collapsible_click();
 
+// Colour legend of a source page: a button at the bottom right that opens the
+// legend on hover and pins it open on click. The swatches use the CSS variables
+// of the page, so they match its colours in both themes.
+function add_legend()
+{
+    if (document.querySelector("#lines-layer") === null)
+        return; // Not a source page
+
+    var is_diff_view = document.body.dataset.diffView === 'true';
+
+    function escape_html(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // A code line sample: line_var is its background, point_var the highlight of
+    // the character "f" (a coverage point); either may be null.
+    function sample(line_var, point_var) {
+        var line_style =
+            line_var ? ' style="background-color: var(' + line_var + ')"' : '';
+        var point =
+            point_var ?
+            '<span style="background-color: var(' + point_var + ')">f</span>' : 'f';
+        return '<span class="legend-sample"' + line_style + '>let x = ' + point + ' y</span>';
+    }
+
+    function row(swatch, name, text) {
+        return '<tr><td class="legend-swatch">' + swatch + '</td><td><b>' + name +
+            '</b> &mdash; ' + text + '</td></tr>';
+    }
+
+    var points_intro =
+        '<p>A <i>coverage point</i> is a location instrumented by bisect_ppx: an ' +
+        'expression, a branch of a <code>match</code> or an <code>if</code>, a function ' +
+        'body&hellip; Its counter is the number of times it was executed.</p>';
+
+    var no_point_row = row(sample(null, null), 'no colour',
+        'no coverage point on the line: blank line, comment, type or module ' +
+        'declaration, code under <code>[@coverage off]</code>, or code that bisect_ppx ' +
+        'does not instrument.');
+
+    var end_of_line_note =
+        '<p>A point located on the line break has no character to highlight, but it ' +
+        'still counts in the colour of its line.</p>';
+
+    var content;
+    if (is_diff_view) {
+        // The header tooltip is "Report 1: <file>\nReport 2: <file>".
+        var reports = '';
+        var header = document.querySelector("#header h2");
+        if (header !== null && header.title)
+            reports = '<p>' + header.title.split("\n").map(escape_html).join('<br/>') + '</p>';
+
+        content =
+            '<h3>Coverage diff legend</h3>' +
+            '<p>The <b>1st</b> report is the first <code>.coverage</code> file given to ' +
+            '<code>html-diff</code>, the <b>2nd</b> is the second one. A point is ' +
+            '<i>covered</i> in a report when its counter there is at least 1.</p>' +
+            reports +
+            points_intro +
+            '<h4>Line background: the kind of the points on the line</h4>' +
+            '<table>' +
+            row(sample('--both-color', null), 'green',
+                'every point of the line is covered in both reports.') +
+            row(sample('--new-color', null), 'very pale green',
+                'every point of the line is <b>newly covered</b>: not covered in the 1st ' +
+                'report, covered in the 2nd.') +
+            row(sample('--lost-color', null), 'orange',
+                'every point of the line is <b>no longer covered</b>: covered in the 1st ' +
+                'report, not in the 2nd.') +
+            row(sample('--none-color', null), 'red',
+                'no point of the line is covered, in either report.') +
+            row(sample('--mixed-color', null), 'violet',
+                'the line has points of several kinds, for instance one covered in both ' +
+                'reports and one covered in neither. Hover the <b>line number</b> for the ' +
+                'number of points of each kind: <code>Mixed coverage: a both, b only 1st, ' +
+                'c only 2nd, d neither</code>.') +
+            no_point_row +
+            '</table>' +
+            '<h4>Highlighted character: one coverage point</h4>' +
+            '<p>The first character of each coverage point is highlighted with the ' +
+            'colour of <b>the kind of that point</b>. The highlight is translucent, drawn ' +
+            'over the line background. On a line whose points are all of one kind, it is ' +
+            'a darker shade of the line colour. On a violet line, each character shows ' +
+            'the kind of its own point. Hover the character for its counters ' +
+            '<code>1st -&gt; 2nd</code>; a single number means that they are equal.</p>' +
+            '<table>' +
+            row(sample('--both-color', '--both-number-color'), 'green',
+                'covered in both reports: <code>a -&gt; b</code>, or <code>a</code> when ' +
+                'the counters are equal.') +
+            row(sample('--new-color', '--new-number-color'), 'pale green',
+                'newly covered: <code>0 -&gt; b</code>.') +
+            row(sample('--lost-color', '--lost-number-color'), 'orange',
+                'no longer covered: <code>a -&gt; 0</code>.') +
+            row(sample('--none-color', '--none-number-color'), 'red',
+                'covered in neither report: both counters are 0, no tooltip.') +
+            row(sample('--mixed-color', '--none-number-color') + '<br/>' +
+                sample('--mixed-color', '--both-number-color'), 'on a violet line',
+                'the same highlights, drawn over the violet background.') +
+            '</table>' +
+            end_of_line_note +
+            '<h4>Left margin strip</h4>' +
+            '<p>A map of the whole file; click it to jump to that height. It marks the ' +
+            'orange lines in orange and the very pale green lines in very pale green. ' +
+            'The other lines are not marked.</p>' +
+            '<h4>Pairing of the points</h4>' +
+            '<p>The page shows the points of the 1st report, at their positions in the ' +
+            'source; the counter of the 2nd report shown for a point is the one of the ' +
+            'point with the same index in the file. This is exact when both reports ' +
+            'instrument the same source. In a file modified between the two reports, ' +
+            'the points shift and the pairing, the colours and the counts of the page ' +
+            'are wrong.</p>';
+    }
+    else {
+        content =
+            '<h3>Coverage legend</h3>' +
+            points_intro +
+            '<h4>Line background: the points on the line</h4>' +
+            '<table>' +
+            row(sample('--visited-color', null), 'green',
+                'every point of the line was executed at least once.') +
+            row(sample('--somevisited-color', null), 'yellow',
+                'some points of the line were executed, others never.') +
+            row(sample('--unvisited-color', null), 'red',
+                'no point of the line was ever executed.') +
+            no_point_row +
+            '</table>' +
+            '<h4>Highlighted character: one coverage point</h4>' +
+            '<p>The first character of each coverage point is highlighted with the ' +
+            'status of that point, translucent over the line background. On a yellow ' +
+            'line, the characters show which points were executed and which were not. ' +
+            'Hover a green character for its counter.</p>' +
+            '<table>' +
+            row(sample('--visited-color', '--visited-number-color') + '<br/>' +
+                sample('--somevisited-color', '--visited-number-color'), 'green',
+                'executed; the tooltip gives the number of executions.') +
+            row(sample('--unvisited-color', '--unvisited-number-color') + '<br/>' +
+                sample('--somevisited-color', '--unvisited-number-color'), 'red',
+                'never executed: the counter is 0, no tooltip.') +
+            '</table>' +
+            end_of_line_note +
+            '<h4>Left margin strip</h4>' +
+            '<p>A map of the whole file; click it to jump to that height. Its red marks ' +
+            'are the red and yellow lines.</p>';
+    }
+
+    var legend = document.createElement("div");
+    legend.id = "legend";
+    legend.innerHTML =
+        '<div id="legend-panel">' + content + '</div>' +
+        '<span id="legend-button" title="Hover to show the legend, click to pin it open">Legend</span>';
+    document.querySelector("body").appendChild(legend);
+
+    legend.querySelector("#legend-button").onclick = function ()
+    {
+        legend.classList.toggle("pinned");
+    };
+}
+
+add_legend();
+
 function handle_settings_clicks()
 {
     var show_empty_checkbox = document.querySelector("#show-empty-files-input");
